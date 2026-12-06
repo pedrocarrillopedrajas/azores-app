@@ -171,7 +171,7 @@ function financesSummary(){
  for(const x of finances.capitalRepayments||[]){const who=normalizedAccount(x.account);if(who){repaid[who]+=Number(x.amount)||0;if(x.kind!=="in_kind")balances[who]-=Number(x.amount)||0}}
  const capitalPending={Aurora:Math.max(0,capital.Aurora-repaid.Aurora),Pedro:Math.max(0,capital.Pedro-repaid.Pedro)};
  const pending=products.reduce((t,p)=>t+(isSold(p)&&p.paymentStatus!=="Cobrado"?Number(p.salePrice)||0:0),0);
- const inventory=products.reduce((t,p)=>t+(!isSold(p)?Number(p.purchasePrice)||0:0),0);
+ const inventory=products.reduce((t,p)=>t+(isInStock(p)?Number(p.purchasePrice)||0:0),0);
  const profit=products.reduce((t,p)=>t+(isSold(p)?Number(p.salePrice)-Number(p.purchasePrice||0):0),0);
  return {balances,capital,repaid,capitalPending,pending,inventory,profit,total:balances.Aurora+balances.Pedro};
 }
@@ -193,12 +193,13 @@ function stats(){
  document.getElementById("homeCash").textContent=money(f.total);
  if(f.total<=0){const cata=document.getElementById("cataCelebration");if(cata)cata.hidden=true;}
  document.getElementById("homePending").textContent=money(f.pending);
- document.getElementById("homeStock").textContent=products.filter(p=>!isSold(p)).length;
+ document.getElementById("homeStock").textContent=products.filter(isInStock).length;
  document.getElementById("homeSales").textContent=money(products.reduce((sum,p)=>sum+(isSold(p)?Number(p.salePrice)||0:0),0));
  document.getElementById("homeProfit").textContent=money(f.profit);
 }
 function isSold(p){return p.salePrice!==""&&p.salePrice!=null}
-function productStatus(p){return isSold(p)?"Vendido":(p.status||"Sin vender")}
+function isInStock(p){return !isSold(p)&&!p.personalWithdrawal}
+function productStatus(p){return p.personalWithdrawal?"Retirada personal · "+p.personalWithdrawal.account:isSold(p)?"Vendido":(p.status||"Sin vender")}
 // AZORES V9.38: calendario visual de solo lectura. No altera datos ni sincronización.
 const azCalendarState={month:new Date().getMonth(),year:new Date().getFullYear(),selected:new Date().getDate(),collapsed:window.matchMedia('(max-width:760px)').matches};
 function azCalendarDate(value){
@@ -293,14 +294,14 @@ function render(){
  const view=$("#view");
  if(home){view.innerHTML="";return;}
  if(activeTab==="Compras"||activeTab==="Inventario"){
-   const rows=products.filter(p=>activeTab==="Compras"||!isSold(p));
+   const rows=products.filter(p=>activeTab==="Compras"||isInStock(p));
    rows.sort((a,b)=>String(b.purchaseDate||"").localeCompare(String(a.purchaseDate||"")) || products.indexOf(b)-products.indexOf(a));
    if(!rows.length){view.innerHTML=`<div class="empty"><div class="symbol">▧</div><h3>${activeTab==="Compras"?"Todavía no hay compras":"Tu inventario está vacío"}</h3><p>Añade el primer producto para empezar a organizar AZORES.</p><button class="primary" id="emptyAdd">＋ Añadir producto</button></div>`;$("#emptyAdd").onclick=()=>openDialog();return}
    if(activeTab==="Inventario" && azInventoryMode==="cards"){
-     view.innerHTML=`${azInventoryToolbar(rows)}<div class="az-inventory-grid">${rows.map(p=>`<article class="az-inventory-card"><div class="az-inventory-photo">${p.photo?`<img class="zoomable-photo" src="${esc(photoDisplay(p.photo))}" data-storage-photo="${photoIsStored(p.photo)?esc(p.photo):""}" alt="Ampliar foto de ${esc(p.name)}" tabindex="0" role="button" loading="lazy">`:`<span aria-hidden="true">▧</span>`}<span class="az-inventory-status ${productStatus(p)==="Por recibir"?"waiting":productStatus(p)==="Por subir"?"upload":"ready"}">${esc(productStatus(p))}</span></div><div class="az-inventory-body"><h3>${esc(p.name)}</h3><small>Compra: ${esc(p.purchaseDate||"—")} · ${esc(p.account||"—")}</small><div class="az-inventory-cost"><small>Coste</small><strong>${money(p.purchasePrice)}</strong></div><div class="action-group"><button class="edit-product" data-edit="${esc(p.id)}">Editar</button><button class="primary" data-sell="${esc(p.id)}">Vender</button><button class="edit-product delete-product" data-delete="${esc(p.id)}">Eliminar</button></div></div></article>`).join("")}</div>`;
+     view.innerHTML=`${azInventoryToolbar(rows)}<div class="az-inventory-grid">${rows.map(p=>`<article class="az-inventory-card"><div class="az-inventory-photo">${p.photo?`<img class="zoomable-photo" src="${esc(photoDisplay(p.photo))}" data-storage-photo="${photoIsStored(p.photo)?esc(p.photo):""}" alt="Ampliar foto de ${esc(p.name)}" tabindex="0" role="button" loading="lazy">`:`<span aria-hidden="true">▧</span>`}<span class="az-inventory-status ${productStatus(p)==="Por recibir"?"waiting":productStatus(p)==="Por subir"?"upload":"ready"}">${esc(productStatus(p))}</span></div><div class="az-inventory-body"><h3>${esc(p.name)}</h3><small>Compra: ${esc(p.purchaseDate||"—")} · ${esc(p.account||"—")}</small><div class="az-inventory-cost"><small>Coste</small><strong>${money(p.purchasePrice)}</strong></div><div class="action-group"><button class="edit-product" data-edit="${esc(p.id)}">Editar</button><button class="primary" data-sell="${esc(p.id)}">Vender</button><button class="edit-product" data-personal="${esc(p.id)}">Retirada personal</button><button class="edit-product delete-product" data-delete="${esc(p.id)}">Eliminar</button></div></div></article>`).join("")}</div>`;
      return;
    }
-   view.innerHTML=`${activeTab==="Inventario"?azInventoryToolbar(rows):""}<div class="table-wrap"><table><thead><tr><th>Producto</th><th>Compra</th><th>Coste</th><th>Cuenta</th><th>Estado</th><th>Acciones</th></tr></thead><tbody>${rows.map(p=>`<tr><td><div class="product-cell">${p.photo?`<img class="thumb zoomable-photo" src="${esc(photoDisplay(p.photo))}" data-storage-photo="${photoIsStored(p.photo)?esc(p.photo):""}" alt="Ampliar foto de ${esc(p.name)}" tabindex="0" role="button" loading="lazy">`:`<span class="thumb">▧</span>`}<strong>${esc(p.name)}</strong></div></td><td>${p.purchaseDate||"—"}</td><td>${money(p.purchasePrice)}</td><td>${esc(p.account||"—")}</td><td><span class="pill">${esc(productStatus(p))}</span></td><td><div class="action-group"><button type="button" class="edit-product" data-edit="${esc(p.id)}">Editar</button>${!isSold(p)?`<button type="button" class="edit-product" data-sell="${esc(p.id)}">Vender</button><button type="button" class="edit-product delete-product" data-delete="${esc(p.id)}" aria-label="Eliminar compra de ${esc(p.name)}">Eliminar</button>`:""}</div></td></tr>`).join("")}</tbody></table></div>`;
+   view.innerHTML=`${activeTab==="Inventario"?azInventoryToolbar(rows):""}<div class="table-wrap"><table><thead><tr><th>Producto</th><th>Compra</th><th>Coste</th><th>Cuenta</th><th>Estado</th><th>Acciones</th></tr></thead><tbody>${rows.map(p=>`<tr><td><div class="product-cell">${p.photo?`<img class="thumb zoomable-photo" src="${esc(photoDisplay(p.photo))}" data-storage-photo="${photoIsStored(p.photo)?esc(p.photo):""}" alt="Ampliar foto de ${esc(p.name)}" tabindex="0" role="button" loading="lazy">`:`<span class="thumb">▧</span>`}<strong>${esc(p.name)}</strong></div></td><td>${p.purchaseDate||"—"}</td><td>${money(p.purchasePrice)}</td><td>${esc(p.account||"—")}</td><td><span class="pill">${esc(productStatus(p))}</span></td><td><div class="action-group">${p.personalWithdrawal?"":`<button type="button" class="edit-product" data-edit="${esc(p.id)}">Editar</button>`}${isInStock(p)?`<button type="button" class="edit-product" data-sell="${esc(p.id)}">Vender</button><button type="button" class="edit-product" data-personal="${esc(p.id)}">Retirada personal</button><button type="button" class="edit-product delete-product" data-delete="${esc(p.id)}" aria-label="Eliminar compra de ${esc(p.name)}">Eliminar</button>`:""}</div></td></tr>`).join("")}</tbody></table></div>`;
  }else if(activeTab==="Ventas"){
    const sold=products.filter(isSold);
    const byDate=(a,b)=>String(b.saleDate||"").localeCompare(String(a.saleDate||""));
@@ -308,7 +309,7 @@ function render(){
    const paid=sold.filter(p=>p.paymentStatus==="Cobrado").sort(byDate);
    const saleRow=p=>`<tr><td class="sale-product"><div class="product-cell">${p.photo?`<img class="thumb zoomable-photo" src="${esc(photoDisplay(p.photo))}" data-storage-photo="${photoIsStored(p.photo)?esc(p.photo):""}" alt="Ampliar foto de ${esc(p.name)}" tabindex="0" role="button" loading="lazy">`:`<span class="thumb" aria-hidden="true">▧</span>`}<strong>${esc(p.name)}</strong></div></td><td>${esc(p.saleDate||"—")}</td><td>${money(p.salePrice)}</td><td>${esc(p.buyer||"—")}</td><td><span class="pill">${esc(p.paymentStatus||"—")}</span></td><td>${money(Number(p.salePrice)-Number(p.purchasePrice||0))}</td><td><div class="action-group"><button class="edit-product" data-sale-edit="${esc(p.id)}">Editar venta</button><button class="edit-product" data-sale-cancel="${esc(p.id)}">Anular venta</button></div></td></tr>`;
    const current=salesGroupOpen==="pending"?pending:salesGroupOpen==="paid"?paid:null;
-   view.innerHTML=`<div class="action-group sales-toolbar"><button class="primary" id="addSale" ${products.some(p=>!isSold(p))?"":"disabled"}>＋ Registrar venta</button><button type="button" class="sales-group-toggle ${salesGroupOpen==="pending"?"selected":""}" data-sales-group="pending" aria-expanded="${salesGroupOpen==="pending"}">Pendientes (${pending.length}) <span aria-hidden="true">${salesGroupOpen==="pending"?"⌃":"⌄"}</span></button><button type="button" class="sales-group-toggle ${salesGroupOpen==="paid"?"selected":""}" data-sales-group="paid" aria-expanded="${salesGroupOpen==="paid"}">Cobradas (${paid.length}) <span aria-hidden="true">${salesGroupOpen==="paid"?"⌃":"⌄"}</span></button></div>${current?(current.length?`<div class="table-wrap"><table><thead><tr><th>Producto</th><th>Fecha</th><th>Precio venta</th><th>Comprador</th><th>Cobro</th><th>Beneficio</th><th>Acciones</th></tr></thead><tbody>${current.map(saleRow).join("")}</tbody></table></div>`:`<div class="simple-panel"><strong>No hay ventas ${salesGroupOpen==="paid"?"cobradas":"pendientes de cobro"}</strong></div>`):`<div class="simple-panel sales-empty-hint">${sold.length?"Selecciona Pendientes o Cobradas para ver las ventas.":"Aún no hay ventas. Pulsa Registrar venta para empezar."}</div>`}`;
+   view.innerHTML=`<div class="action-group sales-toolbar"><button class="primary" id="addSale" ${products.some(isInStock)?"":"disabled"}>＋ Registrar venta</button><button type="button" class="sales-group-toggle ${salesGroupOpen==="pending"?"selected":""}" data-sales-group="pending" aria-expanded="${salesGroupOpen==="pending"}">Pendientes (${pending.length}) <span aria-hidden="true">${salesGroupOpen==="pending"?"⌃":"⌄"}</span></button><button type="button" class="sales-group-toggle ${salesGroupOpen==="paid"?"selected":""}" data-sales-group="paid" aria-expanded="${salesGroupOpen==="paid"}">Cobradas (${paid.length}) <span aria-hidden="true">${salesGroupOpen==="paid"?"⌃":"⌄"}</span></button></div>${current?(current.length?`<div class="table-wrap"><table><thead><tr><th>Producto</th><th>Fecha</th><th>Precio venta</th><th>Comprador</th><th>Cobro</th><th>Beneficio</th><th>Acciones</th></tr></thead><tbody>${current.map(saleRow).join("")}</tbody></table></div>`:`<div class="simple-panel"><strong>No hay ventas ${salesGroupOpen==="paid"?"cobradas":"pendientes de cobro"}</strong></div>`):`<div class="simple-panel sales-empty-hint">${sold.length?"Selecciona Pendientes o Cobradas para ver las ventas.":"Aún no hay ventas. Pulsa Registrar venta para empezar."}</div>`}`;
    const add=$("#addSale");if(add)add.onclick=()=>openSaleDialog();
    view.querySelectorAll("[data-sales-group]").forEach(btn=>btn.onclick=()=>{salesGroupOpen=salesGroupOpen===btn.dataset.salesGroup?null:btn.dataset.salesGroup;render()});
  }else if(activeTab==="Envíos"){
@@ -435,6 +436,7 @@ const dialog=$("#productDialog");
 function openDialog(id=null){
  editingId=typeof id==="string"?id:null;
  const p=products.find(item=>item.id===editingId);
+ if(p?.personalWithdrawal)return alert("Esta compra está vinculada a una retirada personal.");
  const form=$("#productForm");form.reset();$("#saveProductButton").disabled=false;
  $("#productFormMessage").textContent="";
  photoData=p?.photo||"";
@@ -495,11 +497,24 @@ $("#chooseProductPhoto").addEventListener("click",()=>{$("#productForm [name=pho
 $("#productForm [name=photo]").addEventListener("change",onProductPhotoSelected);
 $("#productForm [name=photoCamera]").addEventListener("change",onProductPhotoSelected);
 $("#view").addEventListener("click",e=>{const b=e.target.closest("[data-edit]");if(b)openDialog(b.dataset.edit);const sell=e.target.closest("[data-sell]");if(sell)openSaleDialog(sell.dataset.sell);const editSale=e.target.closest("[data-sale-edit]");if(editSale)openSaleDialog(editSale.dataset.saleEdit,true);const cancel=e.target.closest("[data-sale-cancel]");if(cancel)cancelSale(cancel.dataset.saleCancel);const ship=e.target.closest("[data-ship-edit]");if(ship)openShippingDialog(ship.dataset.shipEdit);const del=e.target.closest("[data-delete]");if(del)deletePurchase(del.dataset.delete)});
+
+const personalDialog=document.createElement("dialog");
+personalDialog.innerHTML=`<form id="personalForm"><h2>Retirada personal</h2><p id="personalName"></p><div class="form-grid"><label>Socio<select id="personalOwner"><option>Aurora</option><option>Pedro</option></select></label><label>Devolución<select id="personalMode"><option value="existing">Devolución de capital ya registrada</option><option value="new">Registrar devolución de capital</option></select></label><label id="personalExistingLabel">Devolución existente<select id="personalExisting"></select></label></div><p id="personalInfo"></p><div class="action-group"><button type="button" class="edit-product" id="personalCancel">Cancelar</button><button class="primary" type="submit" id="personalSave">Confirmar retirada</button></div></form>`;
+document.body.append(personalDialog);
+let personalId=null;
+function matchingRepayments(p,who){return (finances.capitalRepayments||[]).filter(r=>r.id&&r.kind==="in_kind"&&r.account===who&&Math.abs(Number(r.amount)-Number(p.purchasePrice))<0.005&&!r.productId&&!products.some(x=>x.personalWithdrawal?.repaymentId===r.id));}
+function refreshPersonal(){const p=products.find(x=>x.id===personalId);if(!p)return;const who=$("#personalOwner").value,existing=$("#personalMode").value==="existing",matches=matchingRepayments(p,who);$("#personalExistingLabel").hidden=!existing;$("#personalExisting").innerHTML=matches.map(r=>`<option value="${esc(r.id)}">${esc(r.reason||"Sin motivo")} · ${money(r.amount)} · ${esc(r.date||"")}</option>`).join("");$("#personalInfo").textContent=existing?(matches.length?"No se descontará capital ni saldo otra vez.":"No hay una devolución en especie sin vincular de ese socio por el mismo importe."):"Se reducirá el capital pendiente por el coste del producto, sin descontar saldo Vinted.";$("#personalSave").disabled=existing&&!matches.length;}
+function openPersonal(id){const p=products.find(x=>x.id===id);if(!p||!isInStock(p))return;personalId=id;$("#personalName").textContent=p.name+" · "+money(p.purchasePrice);$("#personalOwner").value=normalizedAccount(p.account)||"Aurora";$("#personalMode").value="existing";refreshPersonal();personalDialog.showModal();}
+$("#personalOwner").onchange=refreshPersonal;$("#personalMode").onchange=refreshPersonal;$("#personalCancel").onclick=()=>personalDialog.close();
+$("#personalForm").onsubmit=e=>{e.preventDefault();if(!cloudReady||cloudDirty||cloudSaving)return alert("Espera a que AZORES esté sincronizado en Supabase.");const p=products.find(x=>x.id===personalId);if(!p||!isInStock(p))return;const who=$("#personalOwner").value,n=Number(p.purchasePrice),existing=$("#personalMode").value==="existing";if(!Number.isFinite(n)||n<=0)return alert("El coste debe ser positivo.");let r;if(existing){r=matchingRepayments(p,who).find(x=>x.id===$("#personalExisting").value);if(!r)return alert("Selecciona una devolución válida sin vincular.");}else{if(n>financesSummary().capitalPending[who]+0.001)return alert("El coste supera el capital pendiente.");if(matchingRepayments(p,who).length)return alert("Ya existe una devolución por ese importe. Vincúlala primero o revisa el historial.");r={id:crypto.randomUUID(),account:who,amount:n,kind:"in_kind",reason:p.name,date:azToday()};}if(!confirm("¿Retirar "+p.name+" para "+who+"? "+(existing?"No se devolverá capital otra vez.":"Se devolverán "+money(n)+" de capital en especie.")))return;if(!existing)finances.capitalRepayments.push(r);r.productId=p.id;p.personalWithdrawal={account:who,amount:n,date:azToday(),repaymentId:r.id};personalDialog.close();save();};
+$("#view").addEventListener("click",e=>{const b=e.target.closest("[data-personal]");if(b)openPersonal(b.dataset.personal);});
+
 function deletePurchase(id){
  if(!cloudReady){alert("Espera a que se conecte Supabase antes de eliminar una compra.");return;}
  if(cloudDirty||cloudSaving){alert("Hay cambios pendientes de sincronizar. Espera a que aparezca 'Sincronizado en Supabase' antes de eliminar.");return;}
  const p=products.find(x=>x.id===id);
  if(!p)return;
+ if(p.personalWithdrawal)return alert("Esta compra está vinculada a una retirada personal.");
  if(isSold(p)){alert("Esta compra tiene una venta registrada. Primero anula la venta si realmente quieres eliminar la compra.");return;}
  if(!confirm(`¿Eliminar definitivamente la compra de "${p.name}"?\n\nSe quitará también del inventario y se recalcularán las cuentas. Esta acción no se puede deshacer desde la aplicación.\n\n¿Quieres continuar?`))return;
  products=products.filter(x=>x.id!==id);
@@ -536,7 +551,7 @@ const saleDialog=$("#saleDialog"),saleForm=$("#saleForm");
 function openSaleDialog(id=null,edit=false){
  editingSaleId=edit?id:null;
  const p=products.find(x=>x.id===id);
- const choices=products.filter(x=>!isSold(x)||x.id===editingSaleId);
+ const choices=products.filter(x=>isInStock(x)||x.id===editingSaleId);
  if(!choices.length)return;
  saleForm.reset();
  $("#saleProduct").innerHTML=choices.map(x=>`<option value="${esc(x.id)}">${esc(x.name)}</option>`).join("");
@@ -572,7 +587,7 @@ $("#cancelSaleDialog").onclick=()=>saleDialog.close();
 saleForm.addEventListener("submit",e=>{
  e.preventDefault();
  const p=products.find(x=>x.id===(editingSaleId||$("#saleProduct").value));if(!p)return;
- if(!editingSaleId&&isSold(p))return alert("Este producto ya figura como vendido.");
+ if(!editingSaleId&&!isInStock(p))return alert("Este producto ya figura como vendido.");
  if(!editingSaleId){p.shipping={carrier:"",trackingNumber:"",trackingUrl:"",status:"Pendiente de envío"}}
  if(!editingSaleId)p.statusBeforeSale=p.status&&p.status!=="Vendido"?p.status:"Sin vender";
  p.saleDate=saleForm.elements.saleDate.value;
